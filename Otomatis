@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login & Absensi PT. SENTINEL CAKRA BUANA</title>
+<style>
+  body { font-family: Arial, sans-serif; text-align: center; margin: 30px; }
+  .card {
+    max-width: 400px; margin: auto; padding: 20px;
+    border-radius: 12px; box-shadow: 0 0 10px rgba(0,0,0,0.2);
+  }
+  input, select, button {
+    width: 90%; padding: 10px; margin-top: 10px;
+    font-size: 16px; border-radius: 8px; border: 1px solid #ccc;
+  }
+  button {
+    background: #007bff; color: white; border: none;
+    cursor: pointer; font-weight: bold;
+  }
+  button:disabled { background: #aaa; cursor: not-allowed; }
+  #absenPage { display: none; }
+  #status { font-weight: bold; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<div id="loginPage" class="card">
+  <h2>Login Absensi PT. SENTINEL CAKRA BUANA</h2>
+  <input type="text" id="username" placeholder="Username" autofocus><br>
+  <input type="password" id="password" placeholder="Password (12345)" value="12345"><br>
+  <button onclick="login()">Login</button>
+  <p id="loginStatus" style="color:red;"></p>
+</div>
+
+<div id="absenPage" class="card">
+  <h2>Absensi Otomatis</h2>
+  <p id="namaPegawai"></p>
+  <p id="location">📍 Memeriksa lokasi Anda...</p>
+  <p id="status"></p>
+
+  <select id="tipeAbsen">
+    <option value="">-- Pilih Keterangan --</option>
+    <option value="IN">IN (Masuk)</option>
+    <option value="OUT">OUT (Pulang)</option>
+  </select><br>
+
+  <button id="btnAbsen" disabled>Absen Sekarang</button><br>
+  <button onclick="logout()" style="background:#dc3545;">Logout</button>
+  <br><button onclick="periksaLokasi()">🔄 Cek Lokasi Lagi</button>
+</div>
+
+<script>
+// ================= USER DATA =================
+const users = [
+  { username: "dede", nama: "DEDE CAHYADI" },
+  { username: "agus", nama: "AGUS SANTOSO" },
+  { username: "afip", nama: "AFIP HARIADI" },
+  { username: "edi", nama: "EDI SUTRISNO" },
+  { username: "ajainuri", nama: "A JAINURI" },
+  { username: "ainul", nama: "AINUL YAQIN" },
+  { username: "ilafi", nama: "ILAFI ANDIK SAPUTRA" },
+  { username: "bambang", nama: "BAMBANG SUPRIYADI" },
+  { username: "husnan", nama: "HUSNAN" },
+  { username: "eko", nama: "EKO FAJAR UTOMO" },
+  { username: "sholeh", nama: "SHOLEH SHAMSUDIN" },
+  { username: "hendra", nama: "HENDRA" },
+  { username: "fade", nama: "FADE MOCHAMAD G" },
+  { username: "leonardus", nama: "LEONARDUS ARMICO M A" },
+  { username: "indra", nama: "INDRA NURHIDAYAT" },
+  { username: "jonathan", nama: "JONATHAN DEO FERVARI" },
+  { username: "edo", nama: "EDO BAGAS DWIANTORO" },
+  { username: "doni", nama: "DONI ARIYANTO" },
+  { username: "riki", nama: "RIKI DARMAWAN" },
+  { username: "rizal", nama: "RIZAL AMRULLOH" },
+  { username: "reddy", nama: "REDDY RAHMAD C" },
+  { username: "dimas", nama: "DIMAS SEPRIALI" },
+  { username: "malfan", nama: "M ALFAN ROMADHONI" },
+  { username: "rehan", nama: "REHAN SYAHESHA" },
+  { username: "akadi", nama: "AKADI PUTRA SASONGKO" },
+  { username: "yuda", nama: "YUDA AZIZ SAPUTRA" },
+  { username: "resmu", nama: "RESMU PRAKAS" }
+];
+
+const passwordUmum = "12345";
+const nomorAdmin = "6285735002680"; // Nomor WA admin
+const posList = [
+  {name: "Posko satpam UBAYA Tenggilis", lat: -7.321067, lon: 112.767279},
+  {name: "Posko satpam UBAYA Ngagel", lat: -7.293369, lon: 112.761193}
+];
+const radiusMaks = 50; // meter
+
+let userAktif = null;
+let posTerdekat = "";
+
+// ================= LOGIN =================
+function login() {
+  const u = document.getElementById("username").value.trim().toLowerCase();
+  const p = document.getElementById("password").value.trim();
+  const status = document.getElementById("loginStatus");
+
+  const user = users.find(x => x.username.toLowerCase() === u);
+  if (user && p === passwordUmum) {
+    userAktif = user;
+    document.getElementById("loginPage").style.display = "none";
+    document.getElementById("absenPage").style.display = "block";
+    document.getElementById("namaPegawai").innerHTML = `<b>Nama:</b> ${user.nama}`;
+
+    // Auto pilih IN/OUT
+    const lastAbsen = localStorage.getItem(`${userAktif.username}_absen`);
+    document.getElementById("tipeAbsen").value = lastAbsen === "IN" ? "OUT" : "IN";
+
+    periksaLokasi();
+  } else {
+    status.textContent = "❌ Username atau password salah!";
+  }
+}
+
+// ================= LOGOUT =================
+function logout() {
+  userAktif = null;
+  document.getElementById("username").value = "";
+  document.getElementById("password").value = passwordUmum;
+  document.getElementById("loginPage").style.display = "block";
+  document.getElementById("absenPage").style.display = "none";
+}
+
+// ================= GPS CHECK =================
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 +
+            Math.cos(lat1 * Math.PI/180) *
+            Math.cos(lat2 * Math.PI/180) *
+            Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function periksaLokasi() {
+  if (!navigator.geolocation) {
+    document.getElementById("location").innerText = "GPS tidak didukung di perangkat ini.";
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    posisi => {
+      const lat = posisi.coords.latitude;
+      const lon = posisi.coords.longitude;
+      document.getElementById("location").innerText =
+        `Lokasi Anda: ${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+
+      let diArea = false;
+      posTerdekat = "";
+      for (const pos of posList) {
+        const jarak = haversine(lat, lon, pos.lat, pos.lon);
+        if (jarak <= radiusMaks) {
+          diArea = true;
+          posTerdekat = pos.name;
+          break;
+        }
+      }
+
+      const btn = document.getElementById("btnAbsen");
+      const status = document.getElementById("status");
+
+      if (diArea) {
+        btn.disabled = false;
+        status.innerText = `✅ Anda berada di area ${posTerdekat}.`;
+        status.style.color = "green";
+      } else {
+        btn.disabled = true;
+        status.innerText = "❌ Anda di luar area absen (radius 50 m).";
+        status.style.color = "red";
+      }
+    },
+    () => {
+      document.getElementById("location").innerText = "Gagal mendapatkan lokasi. Aktifkan GPS Anda.";
+    }
+  );
+}
+
+// ================= ABSEN =================
+document.getElementById("btnAbsen").addEventListener("click", () => {
+  const tipe = document.getElementById("tipeAbsen").value;
+  if (!tipe) { alert("Pilih dulu IN atau OUT!"); return; }
+
+  const waktu = new Date().toLocaleString("id-ID");
+  const teksPesan =
+    `*✅ Absensi PT. SENTINEL CAKRA BUANA*\n` +
+    `---------------------------\n` +
+    `👤 Nama: ${userAktif.nama}\n` +
+    `🕒 Jam: ${waktu}\n` +
+    `📍 Lokasi: ${posTerdekat}\n` +
+    `📌 In/Out: ${tipe}\n` +
+    `PT: SENTINEL CAKRA BUANA`;
+
+  // Simpan tipe absen terakhir
+  localStorage.setItem(`${userAktif.username}_absen`, tipe);
+
+  const encodedText = encodeURIComponent(teksPesan);
+  const waLink = `https://wa.me/${nomorAdmin}?text=${encodedText}`;
+
+  // Membuka WA di tab baru
+  window.open(waLink, '_blank');
+});
+
+// ================= AUTO REFRESH LOKASI =================
+setInterval(() => {
+  if (userAktif) periksaLokasi();
+}, 30000);
+
+</script>
+</body>
+</html>
